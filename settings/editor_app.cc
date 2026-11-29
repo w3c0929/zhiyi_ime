@@ -261,11 +261,12 @@ void EditorApp::destroy_controls() {
     hList_ = hFooter_ = hAboutTitle_ = nullptr;
     hUpdateStatus_ = nullptr;  // show_update_state() waits for the new page
     for (HWND& combo : hGlossTargets_) combo = nullptr;
-    hGlossPreview_ = hPackList_ = hCheckAllPacks_ = nullptr;
+    hGlossPreview_ = hPackList_ = hCheckAllPacks_ = hImportPacks_ = nullptr;
     hPackTabs_[0] = hPackTabs_[1] = nullptr;
     hPackActions_.clear();
     hPackRemoves_.clear();
-    hVoiceEnable_ = hVoiceKeyText_ = hVoiceStatus_ = hVoiceAction_ = hVoiceRemove_ = nullptr;
+    hVoiceEnable_ = hVoiceKeyText_ = hVoiceStatus_ = hVoiceAction_ = hVoiceRemove_ = hVoiceImport_ =
+        nullptr;
     hVoiceLanguage_ = hVoiceItn_ = hVoiceKey_ = nullptr;
     hints_.clear();
     clear_cards();

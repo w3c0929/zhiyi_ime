@@ -248,7 +248,9 @@ bool parse_voice_manifest(const std::string& text, const std::string& download_p
         if (file.file.rfind("LICENSE-", 0) != 0) ++required;
         parsed.files.push_back(std::move(file));
     }
-    if (required != 3) return false;
+    // The original model's three files, or none when the manifest lists only "models" (a package
+    // built for a build whose voice models all come that way).
+    if (required != 0 && required != 3) return false;
 
     // "models": the selectable recognition models (voice.model). Additive: older applications
     // read "files" only and keep installing SenseVoice. Asset names are flat; targets are

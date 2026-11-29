@@ -39,6 +39,7 @@ enum ControlId {
     kVoiceLanguageId,
     kVoiceItnId,
     kVoiceModelId,
+    kVoiceImportId,
 };
 
 // The selectable recognition models (voice.model). Sizes are the download sizes from the
@@ -93,7 +94,7 @@ bool same_sha256(const fs::path& path, const std::string& sha256) {
 // Downloads `manifest` into voice\v<N> and points voice.json at it. Files the installed version
 // already has (same SHA-256) are linked, not downloaded again.
 VoiceInstalled install(const update::VoiceManifest& manifest, const std::atomic<bool>* cancel,
-                       HWND window) {
+                       HWND window, const update::OfflinePackage* package = nullptr) {
     VoiceInstalled result;
     const fs::path root = voice_root();
     const fs::path downloads = root / L"download";
@@ -128,7 +129,12 @@ VoiceInstalled install(const update::VoiceManifest& manifest, const std::atomic<
             if (fs::exists(download, error) && same_sha256(download, file.sha256)) {
                 progress(file.size, file.size);
             } else {
-                result.status = update::download_translator_file(file, download.wstring(), progress, cancel);
+                result.status = package
+                                    ? update::extract_offline_file(*package, file.file, file.size,
+                                                                   file.sha256, download.wstring(),
+                                                                   progress, cancel)
+                                    : update::download_translator_file(file, download.wstring(),
+                                                                       progress, cancel);
                 if (result.status != update::Status::kOk) return result;
             }
             if (!CreateHardLinkW(target.c_str(), download.c_str(), nullptr)) {
@@ -193,7 +199,8 @@ const update::VoiceLocalModel* manifest_model(const update::VoiceManifest& manif
 // names mapped to their relative targets). The legacy install() above stays for SenseVoice.
 VoiceInstalled install_model(const update::VoiceManifest& manifest,
                              const update::VoiceLocalModel& model,
-                             const std::atomic<bool>* cancel, HWND window) {
+                             const std::atomic<bool>* cancel, HWND window,
+                             const update::OfflinePackage* package = nullptr) {
     VoiceInstalled result;
     result.model_id = model.id;
     const fs::path root = voice_root();
@@ -233,8 +240,12 @@ VoiceInstalled install_model(const update::VoiceManifest& manifest,
             if (fs::exists(download, error) && same_sha256(download, file.sha256)) {
                 progress(file.size, file.size);
             } else {
-                result.status = update::download_translator_file(transfer, download.wstring(),
-                                                                 progress, cancel);
+                result.status = package
+                                    ? update::extract_offline_file(*package, file.asset, file.size,
+                                                                   file.sha256, download.wstring(),
+                                                                   progress, cancel)
+                                    : update::download_translator_file(transfer, download.wstring(),
+                                                                       progress, cancel);
                 if (result.status != update::Status::kOk) return result;
             }
             if (!CreateHardLinkW(target.c_str(), download.c_str(), nullptr)) {
@@ -285,6 +296,11 @@ void EditorApp::create_voice_panel(HWND panel) {
     const int model_x = make_aligned_label(tr("voice.model"), x0, labels, y, panel);
     hVoiceModel_ = make_combo(kVoiceModelId, model_x, y, S(320), panel);
     fill_voice_models();
+    y += kRowH;
+    // Without GitHub: the offline package, downloaded elsewhere (issue #52).
+    make_web_link(kOfflinePackagesLinkId, tr("offline.link"), x0, y + S(4), S(260), panel);
+    hVoiceImport_ = make_button(kVoiceImportId, tr("offline.import"), client.right - x0 - S(206), y,
+                                S(206), panel);
     y += kRowH;
     hVoiceStatus_ = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
                                     x0, y + S(5), client.right - x0 - S(240), S(kFontPt + 8), panel,
@@ -370,7 +386,7 @@ void EditorApp::show_voice_state() {
         status = tr("learning.checking");
         break;
     case VoiceBusy::kDownloading:
-        status = fill(tr("learning.downloading"), {std::to_wstring(voice_done_mb_), std::to_wstring(voice_total_mb_)});
+        status = offline_progress_text(voice_importing_, voice_done_mb_, voice_total_mb_);
         action = tr("learning.cancel");
         break;
     case VoiceBusy::kNone:
@@ -407,6 +423,7 @@ void EditorApp::show_voice_state() {
     ShowWindow(hVoiceRemove_, have && voice_busy_ == VoiceBusy::kNone ? SW_SHOW : SW_HIDE);
     // Voice input needs the model.
     EnableWindow(hVoiceEnable_, have && voice_busy_ == VoiceBusy::kNone);
+    EnableWindow(hVoiceImport_, voice_busy_ == VoiceBusy::kNone);
     if (!have) set_check(hVoiceEnable_, false);
 }
 
@@ -450,6 +467,78 @@ void EditorApp::start_voice_install() {
             } else {
                 *done = install_model(checked.manifest, *spec, cancel.get(), window);
             }
+        }
+        if (!PostMessageW(window, kVoiceInstalledMessage, 0, reinterpret_cast<LPARAM>(done))) delete done;
+    }).detach();
+}
+
+void EditorApp::start_voice_import() {
+    update::OfflinePackage package;
+    if (!pick_offline_package(hwnd_, update::PackageKind::kVoice, &package)) return;
+    const update::VoiceManifest& manifest = package.voice;
+    if (!manifest.min_app.empty() && update::is_newer_release(manifest.min_app, CXXIME_VERSION_STRING)) {
+        MessageBoxW(hwnd_, fill(tr("voice.needs_app"), {utf8_to_wstr(manifest.min_app)}).c_str(),
+                    tr("window.title"), MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    // What the package holds: the selected model when it is there, else SenseVoice (its "files"),
+    // else the first model it carries.
+    const std::string selected = model_id_at(hVoiceModel_ ? combo_index(hVoiceModel_) : 0);
+    std::string id;
+    const update::VoiceLocalModel* spec = manifest_model(manifest, selected);
+    bool legacy = !manifest.files.empty();
+    if (spec) {
+        id = selected;
+    } else if (legacy) {
+        id = voice::kVoiceSenseVoiceId;
+    } else if (!manifest.models.empty()) {
+        id = manifest.models.front().id;
+        spec = &manifest.models.front();
+    }
+    if (id.empty()) {
+        MessageBoxW(hwnd_, tr("offline.invalid"), tr("window.title"), MB_OK | MB_ICONWARNING);
+        return;
+    }
+    // The same install again: nothing to do.
+    if (id == voice::kVoiceSenseVoiceId) {
+        voice::InstalledModel installed;
+        const bool have = voice::find_installed(&installed);
+        if (have && installed.version == manifest.version) {
+            MessageBoxW(hwnd_, fill(tr("offline.same"), {std::to_wstring(installed.version)}).c_str(),
+                        tr("window.title"), MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        if (have && installed.version > manifest.version &&
+            MessageBoxW(hwnd_,
+                        fill(tr("offline.older"), {std::to_wstring(manifest.version),
+                                                   std::to_wstring(installed.version)})
+                            .c_str(),
+                        tr("window.title"), MB_OKCANCEL | MB_ICONQUESTION) != IDOK) {
+            return;
+        }
+    } else if (voice::find_model(id, nullptr)) {
+        MessageBoxW(hwnd_, fill(tr("offline.same"), {std::to_wstring(manifest.version)}).c_str(),
+                    tr("window.title"), MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    voice_busy_ = VoiceBusy::kDownloading;
+    voice_importing_ = true;
+    voice_note_.clear();
+    voice_done_mb_ = 0;
+    voice_total_mb_ = (id == voice::kVoiceSenseVoiceId ? manifest.total_size()
+                                                       : (spec ? spec->total_size() : 0)) >> 20;
+    voice_cancel_ = std::make_shared<std::atomic<bool>>(false);
+    show_voice_state();
+    const HWND window = hwnd_;
+    const auto cancel = voice_cancel_;
+    auto shared = std::make_shared<update::OfflinePackage>(std::move(package));
+    const update::VoiceLocalModel model_spec = spec ? *spec : update::VoiceLocalModel{};
+    std::thread([window, cancel, shared, id, model_spec] {
+        auto* done = new VoiceInstalled;
+        if (id == voice::kVoiceSenseVoiceId) {
+            *done = install(shared->voice, cancel.get(), window, shared.get());
+        } else {
+            *done = install_model(shared->voice, model_spec, cancel.get(), window, shared.get());
         }
         if (!PostMessageW(window, kVoiceInstalledMessage, 0, reinterpret_cast<LPARAM>(done))) delete done;
     }).detach();
@@ -519,6 +608,9 @@ bool EditorApp::handle_voice_command(int control_id, int notification) {
     case kVoiceRemoveId:
         if (notification == BN_CLICKED && voice_busy_ == VoiceBusy::kNone) remove_voice();
         return true;
+    case kVoiceImportId:
+        if (notification == BN_CLICKED && voice_busy_ == VoiceBusy::kNone) start_voice_import();
+        return true;
     default:
         return false;
     }
@@ -547,6 +639,8 @@ bool EditorApp::handle_voice_message(UINT message, WPARAM wparam, LPARAM lparam)
     case kVoiceInstalledMessage: {
         std::unique_ptr<VoiceInstalled> done(reinterpret_cast<VoiceInstalled*>(lparam));
         voice_busy_ = VoiceBusy::kNone;
+        const bool imported = voice_importing_;
+        voice_importing_ = false;
         voice_cancel_.reset();
         voice_remote_known_ = false;
         if (done->status == update::Status::kOk) {
@@ -565,9 +659,9 @@ bool EditorApp::handle_voice_message(UINT message, WPARAM wparam, LPARAM lparam)
             return true;
         } else {
             voice_note_ = !done->error.empty() ? done->error
-                          : done->status == update::Status::kCancelled ? tr("learning.cancelled")
+                          : done->status == update::Status::kCancelled ? tr(imported ? "offline.cancelled" : "learning.cancelled")
                           : done->status == update::Status::kDisk      ? tr("voice.failed_disk")
-                          : done->status == update::Status::kInvalid   ? tr("learning.failed_invalid")
+                          : done->status == update::Status::kInvalid   ? tr(imported ? "offline.invalid_file" : "learning.failed_invalid")
                                                                         : tr("learning.failed_network");
         }
         show_voice_state();

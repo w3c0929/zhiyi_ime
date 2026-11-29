@@ -11,6 +11,8 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <cxxime/update.h>
+
 
 namespace cxxime {
 namespace settings {
@@ -123,6 +125,7 @@ HWND make_check(int id, const wchar_t* text, int x, int y, int width, HWND paren
 // web_link_url(id).
 constexpr int kPrivacyDocLinkId = 5004;  // docs/privacy*.md on GitHub (ui string privacy.doc_url)
 constexpr int kReleaseLinkId = 5005;     // the latest release on GitHub (update::kReleasesPage)
+constexpr int kOfflinePackagesLinkId = 5009;  // the offline packages page (update::kOfflinePackagesUrl, #52)
 // The data location row on the General page (editor_data_folder.cc).
 // "获取 API Key" on the AI page (docs/ai.md): Tavily's sign-in page and DeepSeek's key page.
 constexpr int kTavilyLinkId = 5007;
@@ -133,6 +136,7 @@ constexpr int kDataDefaultId = 5011;
 constexpr int kTranslatorId = 5020;
 constexpr int kTranslatorActionId = 5022;
 constexpr int kTranslatorRemoveId = 5023;
+constexpr int kTranslatorImportId = 5024;
 // The AI page (editor_ai_panel.cc, docs/ai.md). 6000+: the ranges below 6000 are taken
 // (word lists use 5030 and 5100/5300/5500 upward, voice 5801), and a collision shows up as one
 // page's button running another page's command.
@@ -188,6 +192,13 @@ void set_edit_int(HWND edit, int value);
 int get_edit_int(HWND edit);
 bool get_check(HWND control);
 void set_check(HWND control, bool checked);
+
+// Offline packages (editor_offline.cc, update.h): the file dialog, then the package opened and
+// checked (signature, files, the part it is for). False, after telling the user why, when there is
+// nothing to import.
+bool pick_offline_package(HWND owner, update::PackageKind want, update::OfflinePackage* package);
+// "x / y MB" while a package is copied in (learning.importing) instead of learning.downloading.
+std::wstring offline_progress_text(bool importing, std::uint64_t done_mb, std::uint64_t total_mb);
 
 LRESULT CALLBACK PanelForwardProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam,
                                   UINT_PTR subclass_id, DWORD_PTR reference_data);
