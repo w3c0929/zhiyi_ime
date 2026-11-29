@@ -15,6 +15,7 @@
 
 namespace cxxime {
 
+struct Candidate;
 struct Config;
 struct TranslationResult;
 struct EnglishWord;
@@ -61,6 +62,17 @@ public:
                TranslationResult& result, const std::string& model_pinyin = {},
                const LayaApplyOptions& options = {});
 
+    // Long pinyin, after apply (laya.model_sentences): the continuation head's own sentences that
+    // `scorer` (from span_scorer, after the translation) collected, whole rows not split into
+    // dictionary words. The best of them by ln P + model_sentence_ngram_weight * ln P_ngram
+    // goes first among the candidates for the whole input, recommended, when it beats the first
+    // of them, scored the same way, by more than model_sentence_margin; a first candidate the
+    // head did not read keeps its place. `spells_exactly` (laya.exact_pinyin_first; empty =
+    // none): a sentence that does not may not displace one that does. True when it moved one.
+    bool promote_model_sentence(const Config& config, const std::string& input, TranslationResult& result,
+                                SpanScorer& scorer,
+                                const std::function<bool(const Candidate&)>& spells_exactly = {});
+
     // Long pinyin: a scorer for the composer's lattice (pinyin_composer.h) reading `context`,
     // for one translation. nullptr when config.laya.continuation is off, the model is not
     // loaded, or it has no continuation head.
@@ -91,6 +103,14 @@ public:
                                          const std::vector<std::string>& texts)>;
     void set_capture(CaptureFn capture);
 
+    // Next words (联想, config.laya.next_words): after a commit, the words most likely to follow
+    // `context` in `lang` ("zh" in Chinese mode, with the word n-gram; "en" in English mode), at most
+    // k, best first, those below config.laya.next_min_probability left out (laya/next_words.h).
+    // Blocks for the model: call it off the key path. Empty when the model has no next-word
+    // decoder, is not loaded yet, or does not write `lang`.
+    std::vector<std::string> next_words(const Config& config, const std::string& context, const std::string& lang,
+                                        size_t k);
+    bool has_next_words() const;  // the loaded model has the decoder
     // Starts loading the model in the background (no-op when already loaded or loading).
     void preload(const Config& config);
 

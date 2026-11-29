@@ -4,9 +4,10 @@ into models/ngram/.
   python scripts/fetch_model.py            # download the release assets and verify them
   python scripts/fetch_model.py --pack     # maintainers: zip models/laya/ and models/ngram/
 
-The model (laya.one.fused.int8g.onnx, ~53 MB) and the n-gram (zh.ngram ~79 MB) are too large for
-git; each is published as a GitHub release asset of this repository (model-ml-flash-1103, the same
-files 知意输入法 ships from 1.6.6; ngram-zh-1017). The training code and data are not published.
+The model (laya.feather.onnx, ~38 MB, with next_rows.json and its tokenizer) and the n-gram
+(zh.ngram ~79 MB) are too large for git; each is published as a GitHub release asset of this
+repository (model-zhen-feather-1127, the same files 知意输入法 ships from 1.7.3; ngram-zh-1017).
+The training code and data are not published.
 """
 import argparse
 import hashlib
@@ -18,23 +19,29 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(ROOT, "models", "laya")
-# laya.one.fused.int8g.onnx: the one graph with the context's KV cache, run on the CPU
-# (engine/src/laya/reranker.h); since 1.6.5 the word choice runs only there, so the whole graph
-# (laya.int8g.onnx) is no longer shipped or downloaded.
-FILES = ["laya.one.fused.int8g.onnx", "tokenizer.json", "rl_agent_config.json",
-         "unified_vocab.json"]
+# laya.feather.onnx: word choice, composition and next words in one file (the context mode with
+# its KV cache, the key mode, and the next-word step behind is_step), run on the CPU
+# (engine/src/laya/reranker.h, next_words.h); next_rows.json: the decoder's rows (zh / en modes);
+# tokenizer.json: its 32k Unigram tokenizer. No rl_agent_config.json (only the old Laya prompt
+# format read it). The one graph of ML-Flash-1103 (laya.one.fused.int8g.onnx) is still read when it
+# is the only graph there.
+FILES = ["laya.feather.onnx", "next_rows.json", "tokenizer.json", "unified_vocab.json"]
 # The decoder graphs of the 1.5.4-1.5.8 model: removed from models/laya (the packager ships them
 # when present).
 OLD_FILES = ["laya_decoder.int8.onnx", "laya_decoder_memory.int8.onnx",
              "laya_decoder_step.int8.onnx"]
-ASSET = "laya-ml-flash-1103-slim.zip"
-URL = f"https://github.com/w3c0929/zhiyi_ime/releases/download/model-ml-flash-1103/{ASSET}"
-# SHA-256 of the graph: the slim one graph of 知语 ML-Flash-1103 (upstream 知意 1.6.6; 53 MB
-# instead of 78 MB, the same model without retraining: the token table 4-bit in blocks of 32, the
-# head's attention in-projections 8-bit, float16 block scales, an int32 vocabulary remap). The
-# whole graph the graphics card used (laya.int8g.onnx) is no longer shipped: the model runs on
-# the CPU only.
-ONE_SHA256 = "71848e39db065232b4304f0deed9dcb6e9755424c2a24d29fb655a4be09877ee"
+ASSET = "laya-zhen-feather-1127.zip"
+URL = f"https://github.com/w3c0929/zhiyi_ime/releases/download/model-zhen-feather-1127/{ASSET}"
+# SHA-256 of each file: 知意 zhen-feather-1127 (upstream 1.7.3). Feather (8 encoder layers, width
+# 256) retrained in full on new and old rows with Mini's 32k Unigram vocabulary and one n-gram
+# table shared by its word choice, composition and next words; the word choice / composition /
+# context branch 8-bit, the next-word step and the token table 4-bit.
+FEATHER_SHA256 = {
+    "laya.feather.onnx": "f11b51692ecf9133920f79ec6a76cc4ec78c6ee406425ac5d95456c038c40232",
+    "next_rows.json": "40eba16abd5ac187db8b744ec8c35ef7ba64760c950444de49f5cfd18e95cfac",
+    "tokenizer.json": "c15b29233af2d53707b61d999037bef16433b48a652651521f038220eb4cf814",
+    "unified_vocab.json": "815f236a184359a1170cc962d186c4775d803f1390124916db8811de3e949af2",
+}
 
 # The word n-gram scored next to the word choice (laya.ngram, engine/src/laya/ngram.h), ng1017:
 # Youmo IME's pinyin language model (LGPL-2.1-or-later, on libime's) with science text mixed in
@@ -61,8 +68,9 @@ def pack():
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in FILES:
             z.write(os.path.join(DEST, f), f)
-    print(f"{out}\nlaya.one.fused.int8g.onnx sha256 "
-          f"{sha256(os.path.join(DEST, 'laya.one.fused.int8g.onnx'))}")
+    print(f"{out}")
+    for f in FILES:
+        print(f"  {f} sha256 {sha256(os.path.join(DEST, f))}")
     out = os.path.join(ROOT, "build", NGRAM_ASSET)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(os.path.join(NGRAM_DEST, NGRAM_FILE), NGRAM_FILE)
@@ -72,7 +80,7 @@ def pack():
 def matches():
     if not all(os.path.exists(os.path.join(DEST, f)) for f in FILES):
         return False
-    return sha256(os.path.join(DEST, "laya.one.fused.int8g.onnx")) == ONE_SHA256
+    return all(sha256(os.path.join(DEST, f)) == want for f, want in FEATHER_SHA256.items())
 
 
 def fetch_ngram():

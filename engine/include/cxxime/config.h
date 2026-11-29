@@ -287,6 +287,19 @@ struct Config {
         // whole graph (onnx) reads the context again on every key - when it is there (installs
         // have only the one graph, which then runs anyway).
         bool context_cache = true;
+        // Next words (联想, docs/next-words.md): after a word is committed, the words most likely to
+        // follow, as a page of candidates (digits pick one, Ctrl+digit types its translation in
+        // learning mode, the page goes on after each pick). The model's next-word decoder (a one
+        // graph with is_step, laya/next_words.h): at most page_size words, beam next_beam; in
+        // Chinese mode with the word n-gram's next_ngram_pool next words mixed in (ln P_decoder +
+        // next_ngram_weight * ln P_ngram); a word the decoder gives less than next_min_probability
+        // is not shown (the n-gram's own words stay), so the page may be shorter. Only a model
+        // with the decoder.
+        bool next_words = true;
+        double next_min_probability = 0.01;
+        double next_ngram_weight = 0.75;
+        int next_ngram_pool = 10;
+        int next_beam = 12;
         // English word mode (see EnglishConfig): completions are reranked too.
         bool english = true;
         int english_context_chars = 192;   // English needs more characters for the same context
@@ -339,6 +352,16 @@ struct Config {
         // (the model alone has nothing to go on there; with the n-gram, bench neutral set rows
         // without context 72.2 -> 80.6).
         bool ngram_without_context = true;
+        // The continuation head's own sentences (engine/src/laya/model_sentences.h): for every
+        // syllable path it read, its model_sentences best rows (each slot's 3 most likely
+        // characters, not split into dictionary words), and for the first path also with its last
+        // syllable read as a prefix (zu as zuo...: typed so far, not finished). After the word
+        // choice, the best of them by ln P + model_sentence_ngram_weight * ln P_ngram goes first
+        // when it beats the first candidate, scored the same way, by more than
+        // model_sentence_margin. 0 = off.
+        int model_sentences = 16;
+        double model_sentence_ngram_weight = 3.0;
+        double model_sentence_margin = 12.0;
     };
     LayaConfig laya;
     int laya_candidate_count() const {

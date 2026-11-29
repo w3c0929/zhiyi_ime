@@ -44,6 +44,10 @@ struct Candidate {
     // Picked by the Laya model as the best continuation (shown with a sparkle mark).
     bool recommended = false;
     bool learned = false;  // from the user's own selections (self-learning)
+    // Put in its place by the user's manual order: nothing goes above it, not the context
+    // model's pick, not a longer word, and no filter removes it. (The manual-order layer itself
+    // came upstream in 1.6.2; the field is here so the newest word-choice code reads it.)
+    bool pinned = false;
     // Learning mode: the translation shown after the candidate (encoded senses,
     // candidate_presentation.h); set for the candidate window only.
     std::string gloss;

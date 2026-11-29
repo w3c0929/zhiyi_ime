@@ -285,6 +285,10 @@ constexpr uint64_t kClientCapabilityCandidateRefresh = 1ULL << 2;
 // Voice input (docs/voice-input.md): the client shows the text on UiCommandType::kVoiceResult
 // (VOICE_RESULT). Recording starts only for such clients.
 constexpr uint64_t kClientCapabilityVoiceInput = 1ULL << 3;
+// Next words (联想, docs/next-words.md): the client shows a page of candidates with no composition
+// (IPCResponse::predicting) after a commit and fetches it on UiCommandType::kRefreshCandidates;
+// only its sessions get them (an older client keeps every key as before).
+constexpr uint64_t kClientCapabilityNextWords = 1ULL << 4;
 
 enum class PreeditPresentationFlag : uint32_t {
     SyllableBoundaries = 1u << 0,
@@ -427,6 +431,10 @@ struct IPCResponse {
     // TEXT_RESULT_POLL / TEXT_RESULT_READ: how many bytes of the result are ready in all (the
     // client reads pieces from offset 0 up to this). Appended after the fields above.
     uint32_t text_result_bytes = 0;
+    // Next words: 1 when the candidates are the words that may follow the last commit, with no
+    // composition (composing 0): the client shows them at the caret; digits pick one. Appended
+    // after text_result_bytes so the offsets above stay put.
+    uint32_t predicting = 0;
 };
 
 static_assert(std::is_standard_layout<IPCResponse>::value,

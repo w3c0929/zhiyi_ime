@@ -324,6 +324,11 @@ static void apply_config_json(Config& config, nlohmann::json& j) {
         load_int(l, "threads", config.laya.threads);
         load_bool(l, "cache", config.laya.cache);
         load_bool(l, "context_cache", config.laya.context_cache);
+        load_bool(l, "next_words", config.laya.next_words);
+        load_double(l, "next_min_probability", config.laya.next_min_probability);
+        load_double(l, "next_ngram_weight", config.laya.next_ngram_weight);
+        load_int(l, "next_ngram_pool", config.laya.next_ngram_pool);
+        load_int(l, "next_beam", config.laya.next_beam);
         load_bool(l, "english", config.laya.english);
         load_int(l, "english_context_chars", config.laya.english_context_chars);
         load_bool(l, "continuation", config.laya.continuation);
@@ -338,6 +343,10 @@ static void apply_config_json(Config& config, nlohmann::json& j) {
         load_string(l, "ngram", config.laya.ngram);
         load_double(l, "ngram_weight", config.laya.ngram_weight);
         load_bool(l, "ngram_without_context", config.laya.ngram_without_context);
+        load_int(l, "model_sentences", config.laya.model_sentences);
+        config.laya.model_sentences = std::clamp(config.laya.model_sentences, 0, 256);
+        load_double(l, "model_sentence_ngram_weight", config.laya.model_sentence_ngram_weight);
+        load_double(l, "model_sentence_margin", config.laya.model_sentence_margin);
         // The same for the rank prior: 0.4 was the default until schema 1.1, which turned it off.
         // Applied once: a file saved since then (schema 1.1) keeps what it says.
         const bool before_rank_prior_off =
@@ -901,6 +910,11 @@ static nlohmann::json build_config_json(const Config& config, bool include_diagn
     j["laya"]["threads"] = config.laya.threads;
     j["laya"]["cache"] = config.laya.cache;
     j["laya"]["context_cache"] = config.laya.context_cache;
+    j["laya"]["next_words"] = config.laya.next_words;
+    j["laya"]["next_min_probability"] = config.laya.next_min_probability;
+    j["laya"]["next_ngram_weight"] = config.laya.next_ngram_weight;
+    j["laya"]["next_ngram_pool"] = config.laya.next_ngram_pool;
+    j["laya"]["next_beam"] = config.laya.next_beam;
     j["laya"]["english"] = config.laya.english;
     j["laya"]["english_context_chars"] = config.laya.english_context_chars;
     j["laya"]["continuation"] = config.laya.continuation;
@@ -915,6 +929,9 @@ static nlohmann::json build_config_json(const Config& config, bool include_diagn
     j["laya"]["ngram"] = config.laya.ngram;
     j["laya"]["ngram_weight"] = config.laya.ngram_weight;
     j["laya"]["ngram_without_context"] = config.laya.ngram_without_context;
+    j["laya"]["model_sentences"] = config.laya.model_sentences;
+    j["laya"]["model_sentence_ngram_weight"] = config.laya.model_sentence_ngram_weight;
+    j["laya"]["model_sentence_margin"] = config.laya.model_sentence_margin;
     j["laya"]["english_freq_weight"] = config.laya.english_freq_weight;
     j["laya"]["english_correction_weight"] = config.laya.english_correction_weight;
 

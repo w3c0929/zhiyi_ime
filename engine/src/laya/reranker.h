@@ -16,6 +16,13 @@
 // only to itself, so its keys and values are computed once per context (context mode) and each
 // key runs only the rest of the sequence, the typed units and the candidates (key mode). On the
 // CPU that graph replaces the whole one when it is beside it (RerankerOptions::context_cache).
+// zhen-feather-1127 comes as one file (laya.feather.onnx) with all three: the one graph's context and key modes
+// with the next-word step behind is_step, plus a ctx_tail input (the n-gram table's keys); its tokenizer is a 32k
+// Unigram one.
+// A Lite model (zhen-feather-preview-1121, bench export_slim.py) comes as three graphs: the one graph
+// (laya.one.w4.onnx, word choice and composition, plus its encoder's "hidden" output), and the
+// next-word decoder as laya.next.head.w4.onnx (hidden -> cross keys and values, with the memory
+// table's positions after the context's) and laya.next.step.w4.onnx (one decoder step).
 #pragma once
 
 #include <cstdint>
@@ -67,9 +74,19 @@ inline size_t cache_bytes(const Encoded& e) { return e.bytes(); }
 
 // The one graph's cache of one context (its leading block): every layer's keys and values,
 // (layers, 1, heads, n, head_dim) for the encoder and the head. About 30 KB a token.
+// A one graph with the next-word decoder (laya.one.next.*: has_next()) also gives the decoder's
+// cross-attention keys and values of the block, (decoder layers, 1, heads, n, head_dim), when
+// asked (next_context): empty until then.
 struct ContextKV {
   std::vector<int64_t> ids;  // the block's tokens (the key)
   std::vector<float> enc_k, enc_v, choice_k, choice_v;
+  std::vector<float> cross_k, cross_v;
+  // The positions the decoder attends to (the block's, then a Lite head's memory positions) and
+  // which of them it reads.
+  int64_t cross_len = 0;
+  std::vector<uint8_t> cross_mask;
+  std::vector<float> hidden;  // a Lite one graph: the encoder's last layer over the block, (n, width)
+  bool has_cross() const { return !cross_k.empty(); }
 };
 
 // The KV cache of one reading (decode with the step graphs): the memory's cross-attention keys
@@ -91,19 +108,28 @@ struct RerankerOptions {
   // Directory for the prepacked copy of the model (see Reranker); empty = load the model as is.
   std::string cache_dir;
   // On the CPU, the one graph with the context's KV cache (kOneGraphFiles, the first found in
-  // model_dir) instead of onnx_file.
   bool context_cache = true;
 };
 
-// The one graph's files, in order of preference: with ONNX Runtime's fused attention and
-// rotary operators (about 22% faster a key on the CPU), then the plain one.
-extern const char* const kOneGraphFiles[2];
+// The one graph's files, in order of preference: the one graph with the next-word decoder
+// (ml-flash-next: word choice as ML-Flash-1103's one graph, plus is_step / need_cross; slim = its
+// token table 4 bits, then w8), then with ONNX Runtime's fused attention and rotary operators
+// (about 22% faster a key on the CPU), then the plain one.
+// laya.one.w4.onnx: a Lite model's one graph (its next-word decoder in kNextHeadFile / kNextStepFile).
+// laya.feather.onnx: zhen-feather-1127, word choice, composition and next words in one file (is_step), with ctx_tail.
+constexpr size_t kOneGraphFileCount = 6;
+extern const char* const kNextHeadFile;  // "laya.next.head.w4.onnx"
+extern const char* const kNextStepFile;  // "laya.next.step.w4.onnx"
+extern const char* const kOneGraphFiles[kOneGraphFileCount];
 constexpr size_t kContextCacheEntries = 4;  // contexts kept (the choice's and the composition's blocks differ)
 
-// The model with every Reshape's allowzero cleared (kept for tools; the CPU one graph runs as
-// it is). No shape in this model has a zero, so the result is the same. Patched in the
-// serialized model: the attribute's int field is one byte either way. Returns how many were
-// cleared.
+constexpr int kGpuSequenceLength = 256;
+constexpr int kGpuMarkers = 32;
+constexpr int kGpuSlots = 24;
+
+// The model with every Reshape's allowzero cleared (DirectML fails on allowzero = 1; no shape in
+// this model has a zero, so the result is the same). Patched in the serialized model: the
+// attribute's int field is one byte either way. Returns how many were cleared.
 size_t clear_reshape_allowzero(std::vector<char>& model);
 
 class Reranker {
@@ -154,6 +180,24 @@ class Reranker {
   const BpeTokenizer& tokenizer() const { return *tok_; }
   const std::string& load_note() const { return load_note_; }  // how the model was loaded (log)
   bool context_cached() const { return one_; }  // the one graph with the context's cache
+  // The model has the next-word decoder: in the one graph (laya.one.next.*: inputs is_step,
+  // need_cross), or beside a Lite one graph (kNextHeadFile, kNextStepFile).
+  bool has_next() const { return next_graph_; }
+  // Next words: the cache of a block [CLS] (language tag) context [SEP] with the decoder's
+  // cross keys and values (context mode with need_cross; reused from the word choice's cache
+  // when it is the same block). nullptr without the decoder or when the model fails. Thread-safe.
+  std::shared_ptr<const ContextKV> next_context(const std::vector<int64_t>& block) const;
+  // One decoder step for N hypotheses (is_step): prev[i] the row each wrote last (any at step 0),
+  // `step` their position, past_k / past_v the self-attention keys and values of the earlier
+  // steps, (decoder layers, N, heads, 1 + step, head_dim) with a masked placeholder first (at
+  // step 0 just the placeholder). Writes logits (N x rows: every row of the token table) and the
+  // keys and values with this step appended (same layout, 2 + step positions). Thread-safe.
+  bool next_step(const ContextKV& context, const std::vector<int64_t>& prev, int64_t step,
+                 const std::vector<float>& past_k, const std::vector<float>& past_v, std::vector<float>* logits,
+                 std::vector<float>* present_k, std::vector<float>* present_v) const;
+  int64_t next_layers() const { return next_layers_; }  // the decoder's layers, heads, head width
+  int64_t next_heads() const { return next_heads_; }
+  int64_t next_head_dim() const { return next_head_dim_; }
 
  private:
   void append_slots(Sequence& seq, const std::vector<Unit>& units) const;
@@ -164,8 +208,12 @@ class Reranker {
   // run() with the one graph: the block's cache (from contexts_, or context mode), then key mode.
   bool run_one(const Sequence& seq, std::vector<float>* logits, std::vector<float>* char_logits,
                size_t* chars) const;
-  std::shared_ptr<const ContextKV> context_kv(const std::vector<int64_t>& ids,
-                                              const std::vector<int64_t>& units) const;
+  // need_cross: the next-word decoder's cross keys and values too (a cached block without them is
+  // computed again).
+  std::shared_ptr<const ContextKV> context_kv(const std::vector<int64_t>& ids, const std::vector<int64_t>& units,
+                                              bool need_cross = false) const;
+  // A Lite model: the next-word head over the block's hidden states -> kv's cross keys, values, mask.
+  bool head_cross(ContextKV& kv) const;
   std::vector<std::vector<float>> decode_cached(const Encoded& encoded, const std::vector<std::vector<int>>& prefixes,
                                                 size_t slot, DecoderCache& cache) const;
 
@@ -189,6 +237,14 @@ class Reranker {
   bool one_ = false;  // the one graph (context / key mode)
   // Its past inputs' sizes: encoder and head layers, heads, head_dim.
   int64_t enc_layers_ = 0, head_layers_ = 0, heads_ = 0, head_dim_ = 0;
+  // Its present outputs (present_enc_k ... present_choice_v; the next-word graph: present_0..3).
+  const char* present_names_[4] = {"present_enc_k", "present_enc_v", "present_choice_k", "present_choice_v"};
+  bool next_graph_ = false;  // the next-word decoder (in the one graph, or Lite's two graphs)
+  // zhen-feather-1127 (laya.feather.onnx): the table's keys read the context block's last two tokens (ctx_tail, in
+  // both modes); context mode takes an empty past and always gives the decoder's cross keys, values and mask.
+  bool ctx_tail_ = false;
+  std::unique_ptr<Ort::Session> next_head_, next_step_;  // Lite's decoder graphs (else in the one graph)
+  int64_t next_layers_ = 0, next_heads_ = 0, next_head_dim_ = 0;  // its decoder (dec_past_k's shape)
   mutable std::mutex contexts_mutex_;
   mutable std::vector<std::shared_ptr<const ContextKV>> contexts_;  // most recent first
 };

@@ -53,19 +53,20 @@ if(LAYA_ORT_RUNTIME_FILES)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LAYA_ORT_RUNTIME_FILES} $<TARGET_FILE_DIR:cxxime-server>
     )
 endif()
-set(LAYA_MODEL_SOURCE_DIR ${CMAKE_SOURCE_DIR}/models/laya CACHE PATH "Laya model directory (laya.int8g.onnx, tokenizer.json, rl_agent_config.json, unified_vocab.json)")
-if(EXISTS ${LAYA_MODEL_SOURCE_DIR}/laya.int8g.onnx)
+set(LAYA_MODEL_SOURCE_DIR ${CMAKE_SOURCE_DIR}/models/laya CACHE PATH "Laya model directory (laya.feather.onnx or laya.one*.onnx, tokenizer.json, unified_vocab.json)")
+if(EXISTS ${LAYA_MODEL_SOURCE_DIR}/tokenizer.json)
     # Copied by a file-level rule (not POST_BUILD), so replacing the model updates the copy
     # without relinking the server.
-    set(LAYA_MODEL_FILES laya.int8g.onnx tokenizer.json rl_agent_config.json)
+    set(LAYA_MODEL_FILES tokenizer.json)
     # The unified model (choice + long-pinyin continuation) reads its units and characters
     # from unified_vocab.json; without it the server keeps to the word choice.
     if(EXISTS ${LAYA_MODEL_SOURCE_DIR}/unified_vocab.json)
         list(APPEND LAYA_MODEL_FILES unified_vocab.json)
     endif()
     # The one graph with the context's KV cache, run on the CPU instead of the whole graph
-    # (engine/src/laya/reranker.h kOneGraphFiles).
-    foreach(file laya.one.fused.int8g.onnx laya.one.int8g.onnx)
+    # (engine/src/laya/reranker.h kOneGraphFiles); zhen-feather-1127 is one file with its
+    # next-word rows in next_rows.json. rl_agent_config.json: only the old Laya prompt format.
+    foreach(file rl_agent_config.json laya.feather.onnx next_rows.json laya.one.fused.int8g.onnx laya.one.int8g.onnx)
         if(EXISTS ${LAYA_MODEL_SOURCE_DIR}/${file})
             list(APPEND LAYA_MODEL_FILES ${file})
         endif()
