@@ -141,6 +141,8 @@
     "general.exact_pinyin_hint": "开着模糊音时，模糊读法也算完全匹配",
     "general.ngram": "词语 n-gram（选词更准，没上文的页会多算一次）",
     "general.ngram_hint": "推荐模型旁边再加一个 79 MB 的词语模型：长句和词组更准。关掉它就不会加载，光标前没有上文的页也不再为它多算一次（每页约快 9 毫秒）",
+    "general.next_words": "打完一个词后显示联想",
+    "general.next_words_hint": "在光标处列出接下来最可能打的词，主键盘数字键选词；小键盘数字照常打数字",
     "general.startup": "启动:",
     "general.autostart": "开机时自动启动",
     "general.autostart_hint": "关闭后第一次切换到知语输入法时才启动，要等几秒才能打字",

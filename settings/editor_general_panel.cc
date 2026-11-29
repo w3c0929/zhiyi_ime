@@ -58,6 +58,7 @@ enum ControlId {
     kMirrorId,
     kMirrorUrlId,
     kPassThroughId,
+    kNextWordsId,
     kSwitchKeyId = 1101,
     kStyleKeyId,
     kPunctKeyId,
@@ -262,6 +263,9 @@ void EditorApp::create_general_panel(HWND panel) {
     hNgram_ = make_check(kNgramId, tr("general.ngram"), laya_x, y, S(440), panel);
     y += kRowH;
     make_hint(tr("general.ngram_hint"), laya_x, y - S(6), S(480), panel, 1);
+    hNextWords_ = make_check(kNextWordsId, tr("general.next_words"), laya_x, y, S(440), panel);
+    y += kRowH;
+    make_hint(tr("general.next_words_hint"), laya_x, y - S(6), S(480), panel, 1);
     y += S(20);
     const int startup_x = make_aligned_label(tr("general.startup"), x0, labels, y, panel);
     hAutostart_ = make_check(kAutostartId, tr("general.autostart"), startup_x, y, S(300), panel);
@@ -647,6 +651,7 @@ void EditorApp::populate_controls() {
     set_check(hExactPinyin_, config_.laya.exact_pinyin_first);
     // 词语 n-gram：配置里是文件路径，空 = 不用（与数据文件里默认的 ngram/zh.ngram 对应）。
     set_check(hNgram_, !config_.laya.ngram.empty());
+    set_check(hNextWords_, config_.laya.next_words);
 
     set_check(hDefaultChinese_, config_.initial_language == "chinese");
     set_check(hDefaultEnglish_, config_.initial_language == "english");
@@ -773,6 +778,7 @@ bool EditorApp::read_controls(bool report_errors) {
     } else {
         c.laya.ngram.clear();
     }
+    c.laya.next_words = get_check(hNextWords_);
     const KeyChoice choices[kSwitchKeyCount] = {
         key_capture_get(hSwitchKey_), key_capture_get(hStyleKey_), key_capture_get(hPunctKey_),
         key_capture_get(hShapeKey_), key_capture_get(hVoiceKey_)};
@@ -1037,6 +1043,9 @@ void EditorApp::update_enabled_controls() {
     if (hMirrorUrl_) {
         EnableWindow(hMirrorUrl_, mirror && combo_index(hMirror_) == kMirrorCustomIndex);
     }
+    // Grayed out (keeping its check mark) while context recommendation is off.
+    EnableWindow(hExactPinyin_, get_check(hLaya_));
+    EnableWindow(hNextWords_, get_check(hLaya_));
 }
 
 bool EditorApp::handle_command(int control_id, int notification) {

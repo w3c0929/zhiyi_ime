@@ -121,7 +121,8 @@ bool TextService::_ensure_ipc_session() {
         cxxime::kClientCapabilitySegmentedSelection |
         cxxime::kClientCapabilitySegmentedPreeditPresentation |
         cxxime::kClientCapabilityCandidateRefresh |
-        cxxime::kClientCapabilityVoiceInput;
+        cxxime::kClientCapabilityVoiceInput |
+        cxxime::kClientCapabilityNextWords;
     // Which program this session belongs to: the server starts it in the language that program was
     // left in when 默认输入法 is 自动 (docs/settings-guide.md). Always reported, because the session
     // is created before the first config snapshot arrives (_config is not loaded yet then); the

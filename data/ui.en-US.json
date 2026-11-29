@@ -145,6 +145,8 @@
     "general.device_cpus": "CPU ({1} × {0})",
     "general.device_gpu": "GPU ({0})",
     "general.device_gpu_n": "GPU {1} ({0})",
+    "general.next_words": "Show next words after a word",
+    "general.next_words_hint": "Lists the words most likely to follow at the caret; the main-row digits pick one, the numeric keypad types digits",
     "general.startup": "Startup:",
     "general.autostart": "Start when I sign in",
     "general.autostart_hint": "When off, it starts the first time you switch to it; typing works a few seconds later",

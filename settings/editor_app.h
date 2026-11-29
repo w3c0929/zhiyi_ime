@@ -235,6 +235,7 @@ private:
     bool is_skin_swatch(int id) const;
     void draw_skin_swatch(const DRAWITEMSTRUCT& item);
     void pick_skin_color(int id);
+    HWND hNextWords_ = nullptr;    // laya.next_words
     std::vector<UiLanguage> languages_;
     HWND hDataFolder_ = nullptr, hDataHint_ = nullptr;
     HWND hDataChange_ = nullptr, hDataDefault_ = nullptr;
