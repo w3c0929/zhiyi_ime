@@ -12,6 +12,7 @@ add_executable(cxxime-settings WIN32
     editor_backup.cc
     editor_voice_panel.cc
     editor_word_list_panel.cc
+    editor_my_words.cc
     data_move.cc
     data_move.h
     editor_data_folder.cc

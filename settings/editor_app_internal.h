@@ -97,6 +97,9 @@ void set_button_primary(HWND button, bool primary);
 void set_button_selected(HWND button, bool selected);  // a tab: tinted like the selected page
 void draw_button(const DRAWITEMSTRUCT& item);
 void enable_button_hover(HWND button);
+// A window of its own (the phrase and my-words dialogs): the light or dark style for it and
+// its controls.
+void style_popup(HWND window);
 HWND make_page_button(int id, const wchar_t* text, int x, int y, int width, int height,
                       HWND parent);
 

@@ -51,6 +51,13 @@ private:
     void remove_word_list(std::size_t index);
     void show_guessed_readings(std::size_t index);
     bool handle_word_list_command(int control_id, int notification);
+    // My words (editor_my_words.cc, issue #47): words typed into a box, kept by the server as
+    // the lists my-zh / my-en and shown as one row, "我的词表".
+    void add_my_words();
+    void edit_my_words();
+    void set_my_words_enabled(bool enabled);
+    void remove_my_words();
+    static LRESULT CALLBACK my_words_dialog_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     void create_learning_panel(HWND panel);
     void create_privacy_panel(HWND panel);
     void open_log_folder();
@@ -180,6 +187,8 @@ private:
     HFONT hHintFont_ = nullptr;
     std::vector<HWND> hints_;  // secondary text, drawn smaller and gray
     HWND make_hint(const wchar_t* text, int x, int y, int width, HWND parent, int lines = 2);
+    void ensure_hint_font();
+    int hint_lines(const wchar_t* text, int x, int width, HWND parent);
     int panel_ = 0;
     // Moved to a screen of another DPI while the window is dragged: the pages are built again
     // when it is let go (apply_dpi), not on every screen it crosses.
