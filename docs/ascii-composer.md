@@ -181,6 +181,8 @@ preedit 为空时视为空闲状态，并将默认状态恢复为 `kIme`。`Cont
 
 CapsLock 支持 `code`、`candidate`、`clear`、`append`、`noop`。`append` 保留 CapsLock 大小写输入，不单独切换组合；不适用于 CapsLock 的动作会按实现降级为 `clear`。
 
+**轻按 Shift 取消大写锁定**：大写锁定开着时，单独轻按一下左或右 Shift（按下后没有别的键、没有按着其他修饰键或另一侧 Shift、按住不超过 700 毫秒）就会关掉它——输入法发送一次 Caps Lock 按键，系统关灯，引擎按普通的关灯退出 CapsLock overlay，回到开灯前的中英状态。轻按 Shift 同时被设成 AI 键（`ai.action_key` 等）时，那一下归 AI 键，不再取消大写锁定（`tsf/src/text_service_key.cpp`）。
+
 ### 英文（ASCII）状态下字母归谁
 
 **半角字母归程序**：英文状态下按字母，输入法**不接管、不上屏**，把按键原样交给程序（`ProcessResult::REJECTED`，`engine/src/engine.cc` 的 ASCII 分支）——和同一段里 Space、Enter 的处理一致（半角空格本来就是"包括应用程序快捷键在内都交给程序"）。这样按单个字母就是快捷键的程序（DAW、游戏：REAPER 按 `D` 等）才收得到按键；文字框里看不出去别，因为程序自己也会打出同一个字母。

@@ -15,6 +15,9 @@
 
 namespace {
 
+// A Shift held longer than this is not a tap: it is being held for a chord or to select text.
+constexpr ULONGLONG kShiftTapMaxHoldMs = 700;
+
 bool is_shift_key(WPARAM key) {
     return key == VK_LSHIFT || key == VK_RSHIFT || key == VK_SHIFT;
 }
@@ -123,6 +126,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* pic, WPARAM wParam, LPARAM l
         return S_OK;
     }
     wParam = static_cast<WPARAM>(modifier_vk_with_side(wParam, lParam));
+    _track_shift_tap_down(wParam);
     // The translation window is transient, like the candidate window: any key dismisses it.
     _hide_translate_window();
     // Another key while an AI action key is held: a tapped Shift that begins a chord (Shift+A) is
@@ -236,6 +240,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* pic, WPARAM wParam, LPARAM lPara
         return S_OK;
     }
     wParam = static_cast<WPARAM>(modifier_vk_with_side(wParam, lParam));
+    _track_shift_tap_down(wParam);
     if (_aiActionKeyDown != 0 && wParam != _aiActionKeyDown) _aiActionKeyMoved = true;
     _hide_translate_window();
     if (_fTestKeyDownPending) {
@@ -280,6 +285,10 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext* pic, WPARAM wParam, LPARAM lParam,
         return S_OK;
     }
     wParam = static_cast<WPARAM>(modifier_vk_with_side(wParam, lParam));
+    const bool shift_tapped = _finish_shift_tap(wParam);
+    // A Shift that is an AI key's own tap belongs to that key (docs/ai.md): it does not also
+    // cancel Caps Lock.
+    const bool ai_action_tap = _aiActionKeyDown != 0 && _aiActionKeyDown == wParam;
     if (_translateKeyDown != 0 && wParam == _translateKeyDown) {
         _translateKeyDown = 0;
         *pfEaten = TRUE;
@@ -290,6 +299,11 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext* pic, WPARAM wParam, LPARAM lParam,
         _fTestKeyUpPending = false;
         *pfEaten = TRUE;
         return S_OK;
+    }
+    // 大写锁定开着时，轻按一下 Shift 就取消它：发一次 Caps Lock 按键，系统关灯，本输入法按普通的
+    // 关灯处理——退出 CapsLock overlay，回到开灯前的中英状态（docs/ascii-composer.md）。
+    if (shift_tapped && !ai_action_tap && _is_caps_lock_on()) {
+        _tap_shift_cancels_caps_lock();
     }
     if (wParam < _passThroughKeyUps.size() && _passThroughKeyUps.test(wParam)) {
         _passThroughKeyUps.reset(wParam);
@@ -560,6 +574,52 @@ bool TextService::_ProcessKeyUp(WPARAM wParam, LPARAM lParam) {
         strnlen_s(response.commit_text, sizeof(response.commit_text)),
         ok ? "key_up" : "key_up_failed");
     return handled;
+}
+
+// 轻按 Shift 取消大写锁定：从按下开始观察这一次 Shift。期间来了别的键、按下时按着别的修饰键或
+// 另一侧 Shift，都是组合键，不是轻按。修饰键的自动重复（同一次按住）不重新开始观察；上一次的
+// 抬起没送到（有的程序不给按键抬起）时，下一次按下就当作新的一次。
+void TextService::_track_shift_tap_down(WPARAM key) {
+    if (key != VK_LSHIFT && key != VK_RSHIFT) {
+        if (_shiftTapKeyDown != 0) _shiftTapMoved = true;
+        return;
+    }
+    if (_shiftTapKeyDown == key &&
+        (GetAsyncKeyState(static_cast<int>(key)) & 0x8000) != 0) {
+        return;  // auto-repeat of the press already watched
+    }
+    if (_shiftTapKeyDown != 0 && _shiftTapKeyDown != key) {
+        _shiftTapMoved = true;  // the other Shift while this one was held
+        return;
+    }
+    auto held = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+    const UINT other = key == VK_LSHIFT ? VK_RSHIFT : VK_LSHIFT;
+    _shiftTapMoved = held(static_cast<int>(other)) || held(VK_CONTROL) || held(VK_MENU) ||
+                     held(VK_LWIN) || held(VK_RWIN);
+    _shiftTapKeyDown = static_cast<UINT>(key);
+    _shiftTapKeyDownTick = GetTickCount64();
+}
+
+// 观察中的 Shift 松开了：是不是轻按。观察到这里结束。
+bool TextService::_finish_shift_tap(WPARAM key) {
+    if (_shiftTapKeyDown == 0 || key != _shiftTapKeyDown) return false;
+    const bool tap =
+        !_shiftTapMoved && GetTickCount64() - _shiftTapKeyDownTick <= kShiftTapMaxHoldMs;
+    _shiftTapKeyDown = 0;
+    _shiftTapMoved = false;
+    return tap;
+}
+
+// 关掉大写锁定，发的是 Caps Lock 键本身：锁定是键盘的（按键先切换锁位再到程序），输入法对这一次
+// 按键的处理和物理按下完全一样——引擎退出 CapsLock overlay，开灯前的中英模式随之恢复。
+void TextService::_tap_shift_cancels_caps_lock() {
+    INPUT inputs[2] = {};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wVk = VK_CAPITAL;
+    inputs[1].type = INPUT_KEYBOARD;
+    inputs[1].ki.wVk = VK_CAPITAL;
+    inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, inputs, sizeof(INPUT));
 }
 
 // A configured switch key: handled like any key down (the engine matches the shortcut); not

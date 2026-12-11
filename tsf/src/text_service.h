@@ -345,6 +345,11 @@ private:
                                 TsfTrace* trace = nullptr);
     bool _ProcessKeyEvent(ITfContext* pic, WPARAM wParam, LPARAM lParam, BOOL* pfEaten);
     bool _ProcessKeyUp(WPARAM wParam, LPARAM lParam);
+    // 大写锁定开着时，单独轻按一下 Shift 就取消它（docs/ascii-composer.md）：按下时开始观察这个
+    // Shift，松开时若期间没有别的键、没有按住别的修饰键、也没有按太久，就发送一次 Caps Lock。
+    void _track_shift_tap_down(WPARAM key);
+    bool _finish_shift_tap(WPARAM key);
+    void _tap_shift_cancels_caps_lock();
     void _AbortComposition();
     void _reset_trace_composition(const char* reason);
     ITfContext* _current_edit_context_for_composition() const;
@@ -612,6 +617,11 @@ private:
     bool _emptyCompositionPlaceholderActive = false;
     bool _chinese_mode = true;
     bool _caps_lock = false;
+    // 轻按 Shift 取消大写锁定：正在观察的那次 Shift 按下（VK_LSHIFT / VK_RSHIFT，0 = 没有）、
+    // 它的按下时刻，以及期间是否来了别的键（来了就是组合键，不是轻按）。
+    UINT _shiftTapKeyDown = 0;
+    ULONGLONG _shiftTapKeyDownTick = 0;
+    bool _shiftTapMoved = false;
     std::mutex _lastImeStatusMutex;
     cxxime::ImeStatus _lastImeStatus;
     std::atomic<bool> _hasLastImeStatus{false};
