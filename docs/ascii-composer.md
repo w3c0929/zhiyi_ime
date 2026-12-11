@@ -181,7 +181,7 @@ preedit 为空时视为空闲状态，并将默认状态恢复为 `kIme`。`Cont
 
 CapsLock 支持 `code`、`candidate`、`clear`、`append`、`noop`。`append` 保留 CapsLock 大小写输入，不单独切换组合；不适用于 CapsLock 的动作会按实现降级为 `clear`。
 
-**轻按 Shift 取消大写锁定**：大写锁定开着时，单独轻按一下左或右 Shift（按下后没有别的键、没有按着其他修饰键或另一侧 Shift、按住不超过 700 毫秒）就会关掉它——输入法发送一次 Caps Lock 按键，系统关灯，引擎按普通的关灯退出 CapsLock overlay，回到开灯前的中英状态。轻按 Shift 同时被设成 AI 键（`ai.action_key` 等）时，那一下归 AI 键，不再取消大写锁定（`tsf/src/text_service_key.cpp`）。
+**轻按 Shift 取消大写锁定**：大写锁定开着时，单独轻按一下左或右 Shift（按下后没有别的键、没有按着其他修饰键或另一侧 Shift、按住不超过 700 毫秒）就会关掉它——输入法发送一次 Caps Lock 按键，系统关灯，引擎按普通的关灯退出 CapsLock overlay，回到开灯前的中英状态。有的程序（Sublime Text 这类）不给输入法修饰键的抬起事件，轻按改由每 60 毫秒查看一次 Shift 自身的状态来判定。轻按 Shift 同时被设成 AI 键（`ai.action_key` 等）时，那一下归 AI 键，不再取消大写锁定（`tsf/src/text_service_key.cpp`）。
 
 ### 英文（ASCII）状态下字母归谁
 

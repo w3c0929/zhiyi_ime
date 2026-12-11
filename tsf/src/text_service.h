@@ -347,8 +347,10 @@ private:
     bool _ProcessKeyUp(WPARAM wParam, LPARAM lParam);
     // 大写锁定开着时，单独轻按一下 Shift 就取消它（docs/ascii-composer.md）：按下时开始观察这个
     // Shift，松开时若期间没有别的键、没有按住别的修饰键、也没有按太久，就发送一次 Caps Lock。
+    // 有的程序不给修饰键的抬起事件（Sublime Text 这类），所以同时也定时查看 Shift 自身的状态。
     void _track_shift_tap_down(WPARAM key);
     bool _finish_shift_tap(WPARAM key);
+    void _watch_shift_tap();
     void _tap_shift_cancels_caps_lock();
     void _AbortComposition();
     void _reset_trace_composition(const char* reason);

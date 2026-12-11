@@ -17,6 +17,8 @@ namespace {
 
 // A Shift held longer than this is not a tap: it is being held for a chord or to select text.
 constexpr ULONGLONG kShiftTapMaxHoldMs = 700;
+// How often the watched Shift's own state is looked at (programs that hand no modifier key-up).
+constexpr UINT kShiftTapWatchMs = 60;
 
 bool is_shift_key(WPARAM key) {
     return key == VK_LSHIFT || key == VK_RSHIFT || key == VK_SHIFT;
@@ -584,8 +586,7 @@ void TextService::_track_shift_tap_down(WPARAM key) {
         if (_shiftTapKeyDown != 0) _shiftTapMoved = true;
         return;
     }
-    if (_shiftTapKeyDown == key &&
-        (GetAsyncKeyState(static_cast<int>(key)) & 0x8000) != 0) {
+    if (_shiftTapKeyDown == key && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) {
         return;  // auto-repeat of the press already watched
     }
     if (_shiftTapKeyDown != 0 && _shiftTapKeyDown != key) {
@@ -598,6 +599,11 @@ void TextService::_track_shift_tap_down(WPARAM key) {
                      held(VK_LWIN) || held(VK_RWIN);
     _shiftTapKeyDown = static_cast<UINT>(key);
     _shiftTapKeyDownTick = GetTickCount64();
+    // 有的程序不给修饰键的抬起事件，只看抬起就永远等不到：定时看一眼 Shift 自己的状态（和 AI
+    // 轻按键同一套办法，docs/ai.md）。大写锁定开着与否在判定时再看。
+    if (_configWindow) {
+        SetTimer(_configWindow, cxxime_tsf::TIMER_CXXIME_SHIFT_TAP_WATCH, kShiftTapWatchMs, nullptr);
+    }
 }
 
 // 观察中的 Shift 松开了：是不是轻按。观察到这里结束。
@@ -607,7 +613,28 @@ bool TextService::_finish_shift_tap(WPARAM key) {
         !_shiftTapMoved && GetTickCount64() - _shiftTapKeyDownTick <= kShiftTapMaxHoldMs;
     _shiftTapKeyDown = 0;
     _shiftTapMoved = false;
+    if (_configWindow) KillTimer(_configWindow, cxxime_tsf::TIMER_CXXIME_SHIFT_TAP_WATCH);
     return tap;
+}
+
+// 观察中的 Shift 没有抬起事件时的判定：定时看它自己的状态——松开了、期间没有别的键、按住不超过
+// 700 毫秒，就是一次轻按；还按着就继续等，等到超过时限就不再算轻按。
+void TextService::_watch_shift_tap() {
+    const UINT pressed = _shiftTapKeyDown;
+    if (pressed == 0) {
+        if (_configWindow) KillTimer(_configWindow, cxxime_tsf::TIMER_CXXIME_SHIFT_TAP_WATCH);
+        return;
+    }
+    // The aggregate key: either side being down keeps it held (the watched press began alone).
+    const bool still_held = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (still_held && GetTickCount64() - _shiftTapKeyDownTick < kShiftTapMaxHoldMs) return;
+    const bool moved = _shiftTapMoved;
+    const bool ai_action_tap = _aiActionKeyDown != 0 && _aiActionKeyDown == pressed;
+    _shiftTapKeyDown = 0;
+    _shiftTapMoved = false;
+    if (_configWindow) KillTimer(_configWindow, cxxime_tsf::TIMER_CXXIME_SHIFT_TAP_WATCH);
+    if (moved || still_held || ai_action_tap) return;
+    if (_is_caps_lock_on()) _tap_shift_cancels_caps_lock();
 }
 
 // 关掉大写锁定，发的是 Caps Lock 键本身：锁定是键盘的（按键先切换锁位再到程序），输入法对这一次
